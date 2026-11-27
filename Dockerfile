@@ -1,6 +1,11 @@
 FROM oven/bun:1
 
-RUN apt-get update && apt-get install -y python3 python3-pip && pip3 install --break-system-packages mnamer && rm -rf /var/lib/apt/lists/*
+# Install mnamer in its own venv so pip doesn't fight Debian-managed Python packages
+RUN apt-get update && apt-get install -y --no-install-recommends python3 python3-venv \
+    && python3 -m venv /opt/mnamer \
+    && /opt/mnamer/bin/pip install --no-cache-dir mnamer \
+    && rm -rf /var/lib/apt/lists/*
+ENV PATH="/opt/mnamer/bin:$PATH"
 
 WORKDIR /app
 
