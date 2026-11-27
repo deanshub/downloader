@@ -45,4 +45,19 @@ describe('getVideoFilename', () => {
         expect(result).not.toMatch(/[\u{1F000}-\u{1FFFF}]/u)
         expect(result).toMatch(/720p/)
     })
+
+    it('should cut off summaries and keep names short', async () => {
+        const captions = [
+            'Nothing Happened Season 1 Episode 1 Quality 1080p Broadcast Date 112612 Summary Alon and Naama have been happily married for 16 years. One night Naama discovers on Alons phone a message sent by another woman which undermines everything Naama thought about her relationship.',
+            'Moana Year of release 2026 Movie length 1 hour and 55 minutes Type and quality 1080p WEB DL Audio DDP5 1 Dubbed in Hebrew Genres action comedy adventure synopsis Live action version of Disneys hit https://t.me/joinToChannelsTAbot',
+            'Moana 2 Release Year 2024 Quality 1080P WEBDL Dubbed in Hebrew After receiving an unexpected call from her heavenly ancestors Moana must navigate her way to the distant days of Oceania and jump into the dangerous and lost waters',
+        ]
+        for (const caption of captions) {
+            const result = await getVideoFilename(caption)
+            expect(result.length).toBeLessThanOrEqual(80)
+            expect(result).toMatch(/\.mp4$/)
+            expect(result).not.toMatch(/summary|synopsis|http/i)
+        }
+        expect(await getVideoFilename(captions[0])).toBe('Nothing_Happened_Season_1_Episode_1_Quality_1080p_Broadcast_Date_112612.mp4')
+    })
 })

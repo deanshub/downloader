@@ -330,19 +330,51 @@ export async function setupBot(): Promise<Telegraf<Context>> {
         console.error('Unhandled bot error:', err)
     })
 
-    bot.launch().then(async () => {
-        console.log('Bot killed')
-        await bot.telegram.sendMessage(getAdmin(), 'Bot killed')
-        process.exit(1)
-    })
+    launchWithRetry(bot)
 
     console.log('Bot started')
-    bot.telegram.sendMessage(getAdmin(), 'Bot started')
+    bot.telegram.sendMessage(getAdmin(), 'Bot started').catch(console.warn)
 
     // Enable graceful stop
     // process.once('SIGINT', () => bot.stop('SIGINT'))
     // process.once('SIGTERM', () => bot.stop('SIGTERM'))
     return bot
+}
+
+const POLLING_RETRY_MS = 5_000
+
+// Telegraf's polling only retries its own FetchError type. Under Bun a network
+// failure surfaces as a TypeError (telegraf can't rewrite the read-only error
+// message), so polling stops and launch() rejects. Relaunch instead of crashing.
+async function launchWithRetry(bot: Telegraf<Context>) {
+    while (true) {
+        try {
+            await bot.launch()
+            // launch() resolves only when polling was stopped deliberately
+            console.log('Bot killed')
+            await bot.telegram.sendMessage(getAdmin(), 'Bot killed').catch(console.warn)
+            process.exit(1)
+        } catch (error: any) {
+            if (error?.response?.error_code === 401) {
+                console.error('Invalid BOT_TOKEN, exiting:', error)
+                process.exit(1)
+            }
+            console.warn(`Polling failed, retrying in ${POLLING_RETRY_MS / 1000}s:`, error?.message ?? error)
+            await new Promise((resolve) => setTimeout(resolve, POLLING_RETRY_MS))
+        }
+    }
+}
+
+// Filesystems cap names at 255 bytes; keep names short and readable
+const MAX_FILENAME_LENGTH = 80
+// Captions often append a plot summary / uploader credits after the title — drop everything from there on
+const DESCRIPTION_MARKERS = /\b(summary|synopsis|plot|genres?|uploaded|was uploaded)\b[\s\S]*$/i
+
+function truncateAtWord(text: string, max: number): string {
+    if (text.length <= max) return text
+    const cut = text.slice(0, max)
+    const lastSpace = cut.lastIndexOf(' ')
+    return (lastSpace > max / 2 ? cut.slice(0, lastSpace) : cut).trim()
 }
 
 export async function getVideoFilename(caption?: string, ext = '.mp4'): Promise<string> {
@@ -366,10 +398,15 @@ export async function getVideoFilename(caption?: string, ext = '.mp4'): Promise<
         } catch {}
     }
 
-    const cleanedFilename = translated
-        .replace(/[^a-zA-Z0-9\s\.\-]/g, '')
-        .trim()
-        .replace(/\s+/g, '_')
+    const cleanedFilename = truncateAtWord(
+        translated
+            .replace(/https?:\/\/\S+/gi, '')
+            .replace(DESCRIPTION_MARKERS, '')
+            .replace(/[^a-zA-Z0-9\s\.\-]/g, '')
+            .replace(/[\s\.]+$/, '')
+            .trim(),
+        MAX_FILENAME_LENGTH - ext.length
+    ).replace(/\s+/g, '_')
     if (!cleanedFilename) {
         return `${Date.now()}${ext}`
     }
