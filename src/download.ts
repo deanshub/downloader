@@ -11,6 +11,9 @@ export async function downloadFile(url: string, filename: string) {
     // URL host) pointing at a path on the shared volume — copy it from disk
     if (parsed.protocol === 'file:') {
         await fs.copyFile(decodeURIComponent(parsed.pathname), destination)
+        // copyFile keeps the source's mode; Bot API files are often root-only (600),
+        // which leaves them unreadable for Jellyfin
+        await fs.chmod(destination, 0o644)
         return
     }
 
