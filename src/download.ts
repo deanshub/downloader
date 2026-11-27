@@ -4,11 +4,20 @@ import path from 'path'
 const downloadDir = process.env.DOWNLOAD_DIR ?? process.cwd()
 
 export async function downloadFile(url: string, filename: string) {
-    const response = await fetch(url, {
-        headers: { 'Content-Type': 'application/octet-stream' },
-    })
-    const blob = await response.blob()
-    const arrayBuffer = await blob.arrayBuffer()
-    const buffer = Buffer.from(arrayBuffer)
-    await fs.writeFile(path.join(downloadDir, filename), buffer)
+    const destination = path.join(downloadDir, filename)
+    const parsed = new URL(url)
+
+    // A local Bot API server returns file:// links (with its own hostname as the
+    // URL host) pointing at a path on the shared volume — copy it from disk
+    if (parsed.protocol === 'file:') {
+        await fs.copyFile(decodeURIComponent(parsed.pathname), destination)
+        return
+    }
+
+    const response = await fetch(url)
+    if (!response.ok) {
+        throw new Error(`Download failed: ${response.status} ${response.statusText}`)
+    }
+    // Stream to disk instead of buffering the whole video in memory
+    await Bun.write(destination, response)
 }
